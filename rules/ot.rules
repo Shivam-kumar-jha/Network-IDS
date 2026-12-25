@@ -1,0 +1,51 @@
+# ot.rules - detections for Modbus/TCP, a common industrial protocol
+#
+# Modbus has no login. Whoever reaches port 502 can read or change a controller.
+# These rules ask two questions: is this host allowed to do this, and could the
+# command stop the controller doing its job?
+#
+# Set MODBUS_WRITERS and MODBUS_SERVERS in config/suricata.yaml to match your site.
+# Technique IDs are from MITRE ATT&CK for ICS.
+
+alert modbus !$MODBUS_WRITERS any -> $MODBUS_SERVERS any ( \
+    msg:"LOCAL OT Modbus write from a host not allowed to write"; \
+    flow:established,to_server; \
+    modbus:access write; \
+    classtype:attempted-admin; \
+    metadata:mitre_technique_id T0855; \
+    sid:1000101; rev:1; )
+
+# Function 8, sub-function 4: the controller stops answering until restarted.
+alert modbus any any -> $MODBUS_SERVERS any ( \
+    msg:"LOCAL OT Modbus force listen-only mode (controller goes silent)"; \
+    flow:established,to_server; \
+    modbus:function 8, subfunction 4; \
+    classtype:attempted-dos; \
+    metadata:mitre_technique_id T0814; \
+    sid:1000102; rev:1; )
+
+# Function 8, sub-function 1.
+alert modbus any any -> $MODBUS_SERVERS any ( \
+    msg:"LOCAL OT Modbus restart communications"; \
+    flow:established,to_server; \
+    modbus:function 8, subfunction 1; \
+    classtype:attempted-dos; \
+    metadata:mitre_technique_id T0816; \
+    sid:1000103; rev:1; )
+
+# Function 17 asks a controller what it is. Asset tools do this, and so do attackers.
+alert modbus !$MODBUS_WRITERS any -> $MODBUS_SERVERS any ( \
+    msg:"LOCAL OT Modbus report server ID (device identification)"; \
+    flow:established,to_server; \
+    modbus:function 17; \
+    classtype:attempted-recon; \
+    metadata:mitre_technique_id T0888; \
+    sid:1000104; rev:1; )
+
+alert modbus $EXTERNAL_NET any -> $MODBUS_SERVERS any ( \
+    msg:"LOCAL OT Modbus request from outside the network"; \
+    flow:established,to_server; \
+    threshold:type limit, track by_src, count 1, seconds 300; \
+    classtype:attempted-admin; \
+    metadata:mitre_technique_id T0883; \
+    sid:1000105; rev:1; )

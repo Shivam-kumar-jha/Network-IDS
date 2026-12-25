@@ -53,8 +53,15 @@ rm -f "${LOG_DIR}/eve.json" "${LOG_DIR}/fast.log" "${LOG_DIR}/stats.log"
 # -k none disables checksum validation. macOS NICs offload checksums, so
 # without this Suricata silently drops traffic you can read fine in Wireshark.
 COMMON=(-c "$CONFIG" -S "$RULES" -l "$LOG_DIR" -k none
-        --set "threading.detect-thread-ratio=${THREADS}"
-        --set "app-layer.protocols.modbus.enabled=no")
+        --set "threading.detect-thread-ratio=${THREADS}")
+# Homebrew and Linux keep these files in different places.
+for dir in "${BREW_PREFIX}/etc/suricata" /etc/suricata; do
+  if [[ -f "${dir}/classification.config" ]]; then
+    COMMON+=(--set "classification-file=${dir}/classification.config"
+             --set "reference-config-file=${dir}/reference.config")
+    break
+  fi
+done
 
 if [[ -n "$IFACE" ]]; then
   echo "[*] LIVE capture on ${IFACE} — Ctrl-C to stop."

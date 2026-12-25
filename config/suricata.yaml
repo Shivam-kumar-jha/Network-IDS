@@ -16,6 +16,9 @@ vars:
     EXTERNAL_NET: "!$HOME_NET"
     HTTP_SERVERS: "$HOME_NET"
     DNS_SERVERS: "$HOME_NET"
+    # Used by rules/ot.rules. Servers are controllers; writers may change them.
+    MODBUS_SERVERS: "[10.10.2.0/24]"
+    MODBUS_WRITERS: "[10.10.1.10/32]"
   port-groups:
     HTTP_PORTS: "[80,8080,8000,8888]"
     SSH_PORTS: "22"
@@ -187,9 +190,13 @@ app-layer:
       enabled: yes
     ftp:
       enabled: yes
-    # Industrial and enterprise protocols you will not see on a home LAN:
+    # Needed by rules/ot.rules.
     modbus:
-      enabled: no
+      enabled: yes
+      detection-ports:
+        dp: 502
+      stream-depth: 0
+    # Not used by any rule here, so left off to save memory:
     dnp3:
       enabled: no
     enip:
@@ -207,6 +214,7 @@ app-layer:
 default-rule-path: rules/
 rule-files:
   - local.rules
+  - ot.rules
   # Uncomment after running `sudo suricata-update`:
   # - suricata.rules
 

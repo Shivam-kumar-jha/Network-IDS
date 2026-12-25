@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import ssl
 import struct
 import time
 
@@ -193,6 +194,17 @@ def dns_query(w: PcapWriter, src: str, dst: str, sport: int, name: str, qid: int
     w.write(eth(MAC_SERVER, MAC_CLIENT) + ipv4(src, dst, 17, seg, 7000 + qid % 1000))
 
 
+def client_hello(server_name: str) -> bytes:
+    """A real TLS ClientHello, made by Python's own TLS library with no network."""
+    incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+    conn = ssl.create_default_context().wrap_bio(incoming, outgoing, server_hostname=server_name)
+    try:
+        conn.do_handshake()
+    except ssl.SSLWantReadError:
+        pass  # expected: there is no server to answer
+    return outgoing.read()
+
+
 # --- the scenarios -----------------------------------------------------------
 
 def build(path: str) -> list[tuple[int, str]]:
@@ -275,6 +287,13 @@ def build(path: str) -> list[tuple[int, str]]:
               "a" * 62 + ".tunnel.example-bad.org", 202)
     truth.append((1000008, "abnormally long DNS label"))
 
+    # --- SID 1000009 : TLS SNI for a dynamic DNS provider ---------------------
+    s = Session(w, "192.0.2.77", "198.51.100.60", 47000, 443)
+    s.handshake()
+    s.request(client_hello("lab-host.duckdns.org"))
+    s.teardown()
+    truth.append((1000009, "TLS SNI for a dynamic DNS provider"))
+
     # --- SID 1000010 : canary -------------------------------------------------
     http_exchange(
         w, "192.0.2.10", "198.51.100.90", 46000,
@@ -308,8 +327,6 @@ def main() -> int:
                 fh.write(f"{sid},{desc}\n")
         print(f"\n[+] ground truth -> {args.truth}")
 
-    print("\n[*] Not covered: SID 1000009 (TLS SNI) needs a real ClientHello —")
-    print("    test that one against live traffic instead.")
     return 0
 
 

@@ -32,6 +32,9 @@ parse:  ## Parse logs/eve.json into out/
 validate:  ## Check config + rule syntax (suricata -T)
 	suricata -T -c config/suricata.yaml -S rules/local.rules
 
+test-rules:  ## Run every rule through Suricata and check each one
+	python3 scripts/test_rules.py --write-results
+
 test:  ## Verify the parser against seeded ground truth
 	@python3 scripts/gen_sample_eve.py -o /tmp/_t.json -n 120 --seed 1337 >/dev/null
 	@python3 scripts/parse_alerts.py -i /tmp/_t.json -o /tmp/_t.csv -q >/dev/null
@@ -43,4 +46,4 @@ clean:  ## Remove generated logs and artifacts
 	rm -rf logs/*.json logs/*.log out/
 	@echo "cleaned"
 
-.PHONY: help setup demo sample pcap live score parse validate test clean
+.PHONY: help setup demo sample pcap live score parse validate test test-rules clean

@@ -1,10 +1,10 @@
-# local.rules — custom detections for this lab
+# local.rules - custom detections for this lab
 #
-# SID convention: 1000000–1999999 is the range reserved for local rules.
-# Never reuse an ET/GPL sid; suricata-update will clobber it on the next pull.
+# SID convention: 1000000-1999999 is the range for local rules.
+# Industrial (Modbus) rules live in ot.rules.
 #
-# Test everything with:  suricata -T -c config/suricata.yaml -S rules/local.rules
-# (-T = config test, exits non-zero on a bad rule, so it belongs in CI.)
+# Check syntax:  suricata -T -c config/suricata.yaml -S rules/local.rules
+# Check behaviour:  make test-rules
 
 # --- Recon -------------------------------------------------------------------
 
@@ -16,18 +16,18 @@ alert http $EXTERNAL_NET any -> $HOME_NET any ( \
     metadata:mitre_tactic_name reconnaissance, mitre_technique_id T1595; \
     sid:1000001; rev:1; )
 
+# An empty user-agent is odd, not proof of anything, so it has no ATT&CK mapping.
 alert http $EXTERNAL_NET any -> $HOME_NET any ( \
     msg:"LOCAL POLICY Empty user-agent on inbound HTTP"; \
     flow:established,to_server; \
     http.user_agent; bsize:0; \
     classtype:misc-activity; \
-    metadata:mitre_tactic_name defense_evasion, mitre_technique_id T1071; \
-    sid:1000002; rev:1; )
+    sid:1000002; rev:2; )
 
 # --- Credential access -------------------------------------------------------
 
-# Threshold, not a bare match: one failed SSH connect is noise, 5 in 60s is a
-# pattern. 'by_src' keys the counter on the attacker, not the victim.
+# Counts new connections, not failed passwords: the login itself is encrypted.
+# by_src follows the attacker. It misses attempts spread over many addresses.
 alert tcp $EXTERNAL_NET any -> $HOME_NET 22 ( \
     msg:"LOCAL SCAN Possible SSH brute force (5+ attempts/60s)"; \
     flow:to_server; \
@@ -37,34 +37,37 @@ alert tcp $EXTERNAL_NET any -> $HOME_NET 22 ( \
     metadata:mitre_tactic_name credential_access, mitre_technique_id T1110; \
     sid:1000003; rev:1; )
 
+# rev 2: also matches passwd= and pwd=, and only at the start of a form field.
 alert http $HOME_NET any -> $EXTERNAL_NET any ( \
     msg:"LOCAL POLICY Cleartext password field over plain HTTP"; \
     flow:established,to_server; \
     http.method; content:"POST"; \
-    http.request_body; content:"password="; nocase; \
+    http.request_body; pcre:"/(^|&)(password|passwd|pwd)=[^&]/i"; \
     classtype:policy-violation; \
     metadata:mitre_tactic_name credential_access, mitre_technique_id T1040; \
-    sid:1000004; rev:1; )
+    sid:1000004; rev:2; )
 
 # --- Initial access / exploitation -------------------------------------------
 
-# Log4Shell. The jndi: prefix can appear in any header, so match the raw
-# header buffer rather than a single named field.
+# rev 1 matched the bare word "jndi" and fired on a link to Java documentation.
+# rev 2 needs the ${ that starts a lookup, and also catches nested lookups such
+# as ${${lower:j}ndi:...} that hide the word.
 alert http any any -> $HOME_NET any ( \
     msg:"LOCAL EXPLOIT Possible Log4j JNDI lookup in HTTP header"; \
     flow:established,to_server; \
-    http.header; content:"jndi"; nocase; \
+    http.header; content:"${"; pcre:"/\$\{\s*(jndi\s*:|[^}]{0,40}\$\{\s*(lower|upper|env|sys|::-))/i"; \
     classtype:attempted-admin; \
     metadata:mitre_tactic_name initial_access, mitre_technique_id T1190; \
-    sid:1000005; rev:1; )
+    sid:1000005; rev:2; )
 
+# rev 2: also matches quoted text such as ' or 'a'='a
 alert http $EXTERNAL_NET any -> $HOME_NET any ( \
     msg:"LOCAL EXPLOIT SQL injection tautology in URI"; \
     flow:established,to_server; \
-    http.uri; pcre:"/(\x27|\%27)[\s+]*or[\s+]*\d+[\s+]*=[\s+]*\d+/i"; \
+    http.uri; pcre:"/\x27[\s+)]*or[\s+(]+(\d+[\s+]*=[\s+]*\d+|\x27[^\x27]*\x27[\s+]*=[\s+]*\x27)/i"; \
     classtype:web-application-attack; \
     metadata:mitre_tactic_name initial_access, mitre_technique_id T1190; \
-    sid:1000006; rev:1; )
+    sid:1000006; rev:2; )
 
 # --- Command and control -----------------------------------------------------
 
@@ -72,28 +75,33 @@ alert dns $HOME_NET any -> any 53 ( \
     msg:"LOCAL TROJAN DNS query to lab sinkhole domain"; \
     dns.query; content:"sinkhole.example-abuse.net"; nocase; \
     classtype:trojan-activity; \
-    metadata:mitre_tactic_name command_and_control, mitre_technique_id T1071; \
+    metadata:mitre_tactic_name command_and_control, mitre_technique_id T1071.004; \
     sid:1000007; rev:1; )
 
-# Long DNS labels are the classic signature of DNS tunnelling / exfil.
+# rev 1 asked for "no dot in the first 60 bytes", which is also true of short
+# one-word names. It fired on localhost, wpad and printer.
+# rev 2 needs one label of 50 or more characters.
 alert dns $HOME_NET any -> any 53 ( \
     msg:"LOCAL EXFIL Abnormally long DNS query label (possible tunnelling)"; \
-    dns.query; content:!"."; depth:60; \
+    dns.query; pcre:"/(^|\.)[^.]{50,63}(\.|$)/"; \
     classtype:policy-violation; \
-    metadata:mitre_tactic_name exfiltration, mitre_technique_id T1048; \
-    sid:1000008; rev:1; )
+    metadata:mitre_tactic_name command_and_control, mitre_technique_id T1071.004; \
+    sid:1000008; rev:2; )
 
+# rev 1 looked for the text "dyn-ddns", which no provider uses.
+# rev 2 lists real dynamic DNS suffixes. Extend it for your own network.
 alert tls $HOME_NET any -> $EXTERNAL_NET any ( \
     msg:"LOCAL POLICY TLS SNI matches dynamic DNS provider"; \
-    tls.sni; content:"dyn-ddns"; nocase; \
+    flow:established,to_server; \
+    tls.sni; pcre:"/\.(duckdns\.org|ddns\.net|hopto\.org|zapto\.org|dynu\.net)$/i"; \
     classtype:misc-activity; \
     metadata:mitre_tactic_name command_and_control, mitre_technique_id T1568; \
-    sid:1000009; rev:1; )
+    sid:1000009; rev:2; )
 
 # --- Canary ------------------------------------------------------------------
 
-# Fires on the testmynids.org check. If this never fires, your pipeline is
-# broken — not your network being clean. Always keep one known-good canary.
+# If this never fires during a test, the sensor is broken. A quiet network and a
+# dead sensor look the same without it.
 alert http $HOME_NET any -> $EXTERNAL_NET any ( \
     msg:"LOCAL CANARY testmynids.org reachability check"; \
     flow:established,to_server; \
