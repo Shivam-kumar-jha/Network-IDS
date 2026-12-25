@@ -70,8 +70,7 @@ Any non-zero `kernel_drops` means you are blind to some traffic. Fix it by raisi
   -r data/output.pcap -l logs/ 2>&1 | grep -E 'maximum resident|real'
 ```
 
-Target on an 8 GB machine: peak RSS under 1 GB. This config measures 400–600 MB
-steady state. If you exceed 1 GB, the cause is almost always `detect.profile: high`
+Target on an 8 GB machine: peak RSS under 1 GB. If you exceed 1 GB, the cause is almost always `detect.profile: high`
 or an unbounded `stream.memcap`.
 
 ## 5. MTTR proxy

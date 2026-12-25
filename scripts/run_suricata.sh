@@ -10,8 +10,7 @@ IFACE=""
 LOG_DIR="${PROJECT_ROOT}/logs"
 CONFIG="${PROJECT_ROOT}/config/suricata.yaml"
 RULES="${PROJECT_ROOT}/rules/local.rules"
-RUNMODE="autofp"
-THREADS=2   # M1 Air has 8 cores but only 8 GB RAM; 2 detect threads is plenty offline.
+THREAD_RATIO=0.5   # live capture only: detect threads per CPU core
 
 usage() {
   cat <<EOF
@@ -22,7 +21,7 @@ Usage: $(basename "$0") [options]
   -l, --logdir PATH   where eve.json lands (default: logs/)
   -c, --config PATH   suricata.yaml to use
   -S, --rules PATH    rule file to load
-  -t, --threads N     detect threads (default: ${THREADS}; lower = less RAM)
+  -t, --thread-ratio  live capture: detect threads per CPU core (default: ${THREAD_RATIO})
   -h, --help
 
 Offline PCAP mode needs no root and is the right default on a laptop.
@@ -38,7 +37,7 @@ while [[ $# -gt 0 ]]; do
     -l|--logdir) LOG_DIR="$2"; shift 2 ;;
     -c|--config) CONFIG="$2"; shift 2 ;;
     -S|--rules)  RULES="$2"; shift 2 ;;
-    -t|--threads) THREADS="$2"; shift 2 ;;
+    -t|--thread-ratio) THREAD_RATIO="$2"; shift 2 ;;
     -h|--help)   usage; exit 0 ;;
     *) echo "unknown option: $1" >&2; usage; exit 1 ;;
   esac
@@ -52,8 +51,7 @@ rm -f "${LOG_DIR}/eve.json" "${LOG_DIR}/fast.log" "${LOG_DIR}/stats.log"
 
 # -k none disables checksum validation. macOS NICs offload checksums, so
 # without this Suricata silently drops traffic you can read fine in Wireshark.
-COMMON=(-c "$CONFIG" -S "$RULES" -l "$LOG_DIR" -k none
-        --set "threading.detect-thread-ratio=${THREADS}")
+COMMON=(-c "$CONFIG" -S "$RULES" -l "$LOG_DIR" -k none)
 # Homebrew and Linux keep these files in different places.
 for dir in "${BREW_PREFIX}/etc/suricata" /etc/suricata; do
   if [[ -f "${dir}/classification.config" ]]; then
@@ -65,14 +63,17 @@ done
 
 if [[ -n "$IFACE" ]]; then
   echo "[*] LIVE capture on ${IFACE} — Ctrl-C to stop."
-  sudo suricata "${COMMON[@]}" -i "$IFACE" --runmode "$RUNMODE"
+  sudo suricata "${COMMON[@]}" -i "$IFACE" --runmode autofp \
+    --set "threading.detect-thread-ratio=${THREAD_RATIO}"
 else
   [[ -f "$PCAP" ]] || { echo "[x] no PCAP at ${PCAP}" >&2
                         echo "    Grab one from https://www.malware-traffic-analysis.net/ or use scripts/demo.sh" >&2
                         exit 1; }
   echo "[*] Offline analysis of ${PCAP}"
   SECONDS=0
-  suricata "${COMMON[@]}" -r "$PCAP"
+  # One thread, so packets are checked in order. With several, rules that count
+  # events over time can give a different answer on each run.
+  suricata "${COMMON[@]}" -r "$PCAP" --runmode single
   echo "[+] Finished in ${SECONDS}s"
 fi
 

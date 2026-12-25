@@ -57,7 +57,7 @@ It does not show how they would perform on a real network.
 | Log4j lookup in the URL, not a header | No | rule reads headers only |
 | SQL injection with comments instead of spaces | No | rule expects spaces or plus signs |
 | SQL injection with quoted text ('a'='a') | Yes | added in rev 2 |
-| Slow SSH guessing, 4 tries 30 seconds apart | No | only 4 attempts; rule needs 5 |
+| Slow SSH guessing, one try every 20 seconds | No | at most 4 fall in any 60 seconds; rule needs 5 |
 | SSH guessing from 8 addresses, one try each | No | counter follows one source |
 | DNS tunnel with 40-character labels | No | rule needs 50 or more |
 | Password sent as JSON over plain HTTP | No | rule reads form fields only |

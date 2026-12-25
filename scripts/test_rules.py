@@ -37,10 +37,15 @@ REFERENCE_DIRS = [Path("/opt/homebrew/etc/suricata"), Path("/usr/local/etc/suric
 
 
 def suricata(pcap: Path, logs: Path, rules: Path) -> list[dict]:
-    """Run Suricata on one capture and return its alerts."""
+    """Run Suricata on one capture and return its alerts.
+
+    One thread, on purpose. With several, each connection goes to a different thread
+    and packets are checked out of order, so rules that count events over time
+    ("5 in 60 seconds") can fire when they should not.
+    """
     logs.mkdir(parents=True, exist_ok=True)
     cmd = ["suricata", "-c", str(ROOT / "config/suricata.yaml"), "-S", str(rules),
-           "-r", str(pcap), "-l", str(logs), "-k", "none"]
+           "-r", str(pcap), "-l", str(logs), "-k", "none", "--runmode", "single"]
     for d in REFERENCE_DIRS:
         if (d / "classification.config").exists():
             cmd += ["--set", f"classification-file={d}/classification.config",

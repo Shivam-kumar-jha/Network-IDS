@@ -117,6 +117,26 @@ is why the benign test exists.
 
 ---
 
+### A test that disagreed with itself
+
+Slow SSH guessing (8 tries, 20 seconds apart) should get past SID 1000003, because at
+most 4 tries fall in any 60 seconds. On one machine it was missed. On another, the
+rule fired.
+
+The Suricata version was not the cause. The number of threads was. Each try is a new
+connection, connections are shared out between threads, and a saved capture is read
+far faster than real time, so tries get counted out of order:
+
+| How the capture was read | Suricata 7.0.3 | Suricata 8.0.9 |
+|---|---|---|
+| One thread | fired in 0 of 40 runs | fired in 0 of 40 runs |
+| 8 detect threads | fired in 37 of 40 runs | fired in 37 of 40 runs |
+
+Saved captures are now always read in one thread (`--runmode single`). Anyone testing
+`threshold` rules on a saved capture can hit the same thing.
+
+---
+
 ## What the parser does
 
 Raw `eve.json` mixes alerts with `flow`, `http`, `dns` and `stats` events — in the
@@ -176,7 +196,7 @@ Network-IDS/
 | `stream.reassembly.depth` | 1 MB | Most detections hit in the first megabyte |
 | `pcap.checksum-checks` | `no` | macOS NICs offload checksums; leaving this on drops valid packets as "invalid" |
 
-Steady-state RSS lands around 400–600 MB. Homebrew on Apple Silicon installs to
+Homebrew on Apple Silicon installs to
 `/opt/homebrew`; the scripts resolve the prefix with `brew --prefix` rather than
 hardcoding it.
 
